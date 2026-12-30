@@ -1,3 +1,4 @@
+import { shellWord } from "./paths.js";
 import {
   CONNECTOR_PRESETS,
   ConnectorId,
@@ -85,7 +86,7 @@ export function buildDelxWellnessMetadata(options: BuildOpenClawProfileConfigOpt
         required: true,
         template: "ONBOARDING.md",
         profile_path: "wellness-profile.json",
-        next_step: `Run \`delx-wellness-openclaw onboarding --profile ${profileName}\` or ask OpenClaw to use the delx-wellness-onboarding skill.`
+        next_step: `Run \`delx-wellness-openclaw onboarding --profile ${shellWord(profileName)}\` or ask OpenClaw to use the delx-wellness-onboarding skill.`
       },
       connectors: CONNECTOR_PRESETS.map((preset) => ({
         id: preset.id,
@@ -189,10 +190,7 @@ function mergeAgentsConfig(existing: PlainConfig, generated: PlainConfig): Plain
 function mergeMcpConfig(existing: PlainConfig, generated: PlainConfig): PlainConfig {
   return {
     ...existing,
-    servers: {
-      ...asPlainObject(existing.servers),
-      ...asPlainObject(generated.servers)
-    }
+    servers: mergeServers(asPlainObject(existing.servers), asPlainObject(generated.servers))
   };
 }
 
@@ -230,4 +228,40 @@ function isSecretLikeKey(key: string): boolean {
 
 function unique(values: string[]): string[] {
   return Array.from(new Set(values));
+}
+
+/** A smaller selection removes only entries with this installer's launch
+ * signature. Keep unrelated servers and any custom fields on selected ones. */
+function mergeServers(current: PlainConfig, selected: PlainConfig): PlainConfig {
+  const result = { ...current };
+  for (const { id, packageName } of CONNECTOR_PRESETS) {
+    if (!packageName) continue;
+    const entry = asPlainObject(current[id]);
+    const args = entry.args;
+    const ours = entry.command === "npx" && Array.isArray(args) && args.length === 2 &&
+      args[0] === "-y" && typeof args[1] === "string" &&
+      (args[1] === packageName || args[1].startsWith(packageName + "@"));
+    if (ours && !Object.hasOwn(selected, id)) delete result[id];
+  }
+  const hub = asPlainObject(current.delx_wellness_hub);
+  const hubHeaders = asPlainObject(hub.headers);
+  if (!Object.hasOwn(selected, "delx_wellness_hub") && hubHeaders.Authorization === "Bearer ${WELLNESS_MCP_API_KEY}") {
+    delete result.delx_wellness_hub;
+  }
+  for (const [id, value] of Object.entries(selected)) {
+    const old = asPlainObject(current[id]);
+    const next = asPlainObject(value);
+    if (id === "delx_wellness_hub") {
+      // Do not forward existing headers or credentials to a new host.
+      result[id] = old.url === next.url
+        ? { ...old, ...next, headers: { ...asPlainObject(old.headers), ...asPlainObject(next.headers) } }
+        : next;
+    } else {
+      if (old.url || (old.command && old.command !== next.command)) {
+        throw new Error("An existing connector uses a different transport. Rename it before applying this selection.");
+      }
+      result[id] = { ...old, ...next };
+    }
+  }
+  return result;
 }

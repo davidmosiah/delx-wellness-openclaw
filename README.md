@@ -312,3 +312,5 @@ MIT &mdash; see [LICENSE](LICENSE).
 The installer updates the bundled skill files individually and leaves unrelated skills in place. It saves a private backup of changed files and rejects linked targets. The Apple Health and Samsung Health presets use the published 0.8.1 packages.
 
 The preview shows the generated settings only. Personal fields in an existing configuration stay local. Use `--dry-run` to preview a change without writing files.
+
+Reinstalling with `--connector-mode lite` removes bundled launch entries outside the selection. Other servers and custom environment settings on retained connectors stay in place. The previous configuration is backed up locally. If setup reports a lock, check for another active installation before retrying.

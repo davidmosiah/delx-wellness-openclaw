@@ -1,3 +1,4 @@
+import { shellWord } from "./paths.js";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { ConnectorId } from "./connector-presets.js";
@@ -54,7 +55,7 @@ export async function setupDelxWellnessOpenClaw(options: SetupOptions = {}): Pro
       openclawDetected: false,
       install,
       nextSteps: [
-        `Review the config preview, then run: npx -y delx-wellness-openclaw setup --profile ${profileName}`,
+        confirmationStep(profileName, options),
         "Nothing was written in dry-run mode."
       ]
     };
@@ -145,16 +146,16 @@ function nextStepsFor(options: {
   if (!options.openclawDetected) {
     return [
       "Install OpenClaw from https://docs.openclaw.ai/cli or with: npm install -g openclaw",
-      `Then run: npx -y delx-wellness-openclaw doctor --profile ${options.profileName} --run-openclaw`,
-      `Preview the daily operator prompt: npx -y delx-wellness-openclaw operator --profile ${options.profileName}`,
-      `Start OpenClaw with: openclaw --profile ${options.profileName} agent --local --message "Open Delx Wellness onboarding"`
+      `Then run: npx -y delx-wellness-openclaw doctor --profile ${shellWord(options.profileName)} --run-openclaw`,
+      `Preview the daily operator prompt: npx -y delx-wellness-openclaw operator --profile ${shellWord(options.profileName)}`,
+      `Start OpenClaw with: openclaw --profile ${shellWord(options.profileName)} agent --local --message "Open Delx Wellness onboarding"`
     ];
   }
 
   const steps = [
-    `Configure a model/provider if this profile does not have one yet: openclaw --profile ${options.profileName} models`,
-    `Run the daily operator: openclaw --profile ${options.profileName} agent --local --message "$(npx -y delx-wellness-openclaw operator --prompt-only)"`,
-    `Start the wellness agent: openclaw --profile ${options.profileName} agent --local --message "Open Delx Wellness onboarding"`,
+    `Configure a model/provider if this profile does not have one yet: openclaw --profile ${shellWord(options.profileName)} models`,
+    `Run the daily operator: openclaw --profile ${shellWord(options.profileName)} agent --local --message "$(npx -y delx-wellness-openclaw operator --prompt-only)"`,
+    `Start the wellness agent: openclaw --profile ${shellWord(options.profileName)} agent --local --message "Open Delx Wellness onboarding"`,
     "Connect provider credentials only through each connector's setup flow; never paste OAuth tokens into chat."
   ];
 
@@ -162,9 +163,22 @@ function nextStepsFor(options: {
     steps.splice(
       1,
       0,
-      `Optional full chat check: npx -y delx-wellness-openclaw doctor --profile ${options.profileName} --run-openclaw --test-chat`
+      `Optional full chat check: npx -y delx-wellness-openclaw doctor --profile ${shellWord(options.profileName)} --run-openclaw --test-chat`
     );
   }
 
   return steps;
+}
+
+function confirmationStep(profileName: string, options: SetupOptions): string {
+  if (options.mode === "hosted" || options.openclawHome !== undefined || options.packageRoot !== undefined ||
+      options.openclawBinary !== undefined || profileName.startsWith("-") || options.connectorIds?.length === 0) {
+    return "Review the generated settings and repeat the same setup with the same options, without dry-run.";
+  }
+  const args = ["npx -y delx-wellness-openclaw setup --profile", shellWord(profileName)];
+  if (options.connectorMode) args.push("--connector-mode", options.connectorMode);
+  if (options.connectorIds) args.push("--connectors", shellWord(options.connectorIds.join(",")));
+  if (options.skipSmoke) args.push("--skip-smoke");
+  if (options.testChat) args.push("--test-chat");
+  return "Review the generated settings, then run " + args.join(" ");
 }

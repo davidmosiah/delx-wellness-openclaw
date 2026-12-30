@@ -38,3 +38,8 @@ export type PackageTemplateName = "SOUL.md" | "AGENTS.md" | "ONBOARDING.md" | "D
 export function resolvePackageTemplatePath(name: PackageTemplateName, packageRoot = resolvePackageRoot()): string {
   return path.join(packageRoot, "templates", name);
 }
+
+export function shellWord(value: string): string {
+  if (/^[A-Za-z0-9._-]+$/.test(value)) return value;
+  return `'${value.replace(/'/g, "'\\''")}'`;
+}

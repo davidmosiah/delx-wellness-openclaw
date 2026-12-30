@@ -1,4 +1,4 @@
-import { saveProfileFile, installBundledSkills } from "./profile-path-safety.js";
+import { saveProfileFile, installBundledSkills, readProfileSnapshot, withInstallLock } from "./profile-path-safety.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import {
@@ -90,7 +90,8 @@ export async function installDelxWellnessOpenClawProfile(options: InstallOptions
   });
 
   // A preview must not include arbitrary local profile data or credentials.
-  const existing = options.write ? await readExistingConfig(configPath) : {};
+  const snapshot = options.write ? await readProfileSnapshot(configPath) : null;
+  const existing = snapshot ? parseOpenClawConfig(snapshot.toString("utf8")) : {};
   const merged = mergeOpenClawConfig(existing, generated);
   const renderedConfig = options.write ? stringifyOpenClawConfig(merged) : renderDryRunConfig(generated);
 
@@ -115,63 +116,45 @@ export async function installDelxWellnessOpenClawProfile(options: InstallOptions
   }
 
   await fs.mkdir(openclawHome, { recursive: true, mode: 0o700 });
-  await saveProfileFile(configPath, renderedConfig);
+  return withInstallLock(openclawHome, async () => {
+    // Only change permissions on the named profile, never an arbitrary
+    // caller-selected parent. File permissions are enforced in both cases.
+    if (options.openclawHome === undefined || path.basename(openclawHome) === ".openclaw-" + profileName) {
+      await fs.chmod(openclawHome, 0o700);
+    }
+    await saveProfileFile(configPath, renderedConfig, 0o600, false, snapshot);
 
-  const changedFiles = [configPath];
-  await fs.mkdir(path.dirname(metadataPath), { recursive: true, mode: 0o700 });
-  await saveProfileFile(metadataPath, stringifyOpenClawConfig(metadata));
-  changedFiles.push(metadataPath);
+    const changedFiles = [configPath];
+    await fs.mkdir(path.dirname(metadataPath), { recursive: true, mode: 0o700 });
+    await saveProfileFile(metadataPath, stringifyOpenClawConfig(metadata));
+    changedFiles.push(metadataPath);
 
-  if (!(await exists(wellnessProfilePath))) {
-    await fs.mkdir(path.dirname(wellnessProfilePath), { recursive: true, mode: 0o700 });
+    const newProfile = (await readProfileSnapshot(wellnessProfilePath)) === null;
     await saveProfileFile(wellnessProfilePath, stringifyWellnessProfile(), 0o600, true);
-    changedFiles.push(wellnessProfilePath);
-  }
+    if (newProfile) changedFiles.push(wellnessProfilePath);
 
-  await assertSafeProfileMutation(profileName, openclawHome, options.openclawHome !== undefined);
-  await assertSafeProfileMutation(profileName, skillsDir, true);
-  await assertNotSymlink(path.join(openclawHome, "skills"));
-  await assertNotSymlink(skillsDir);
-  await installBundledSkills(packageSkillsDir, skillsDir);
-  changedFiles.push(skillsDir);
+    await assertSafeProfileMutation(profileName, openclawHome, options.openclawHome !== undefined);
+    await assertSafeProfileMutation(profileName, skillsDir, true);
+    await assertNotSymlink(path.join(openclawHome, "skills"));
+    await assertNotSymlink(skillsDir);
+    await installBundledSkills(packageSkillsDir, skillsDir);
+    changedFiles.push(skillsDir);
 
-  for (const templateName of templateNames) {
-    const destination = path.join(workspaceDir, templateName);
-    await fs.mkdir(path.dirname(destination), { recursive: true, mode: 0o700 });
-    await assertNotSymlink(destination);
-    await saveProfileFile(destination, await fs.readFile(resolvePackageTemplatePath(templateName, options.packageRoot)));
-    changedFiles.push(destination);
-  }
+    for (const templateName of templateNames) {
+      const destination = path.join(workspaceDir, templateName);
+      await fs.mkdir(path.dirname(destination), { recursive: true, mode: 0o700 });
+      await assertNotSymlink(destination);
+      await saveProfileFile(destination, await fs.readFile(resolvePackageTemplatePath(templateName, options.packageRoot)));
+      changedFiles.push(destination);
+    }
 
-  return {
-    profileName,
-    openclawHome,
-    configPath,
-    dryRun: false,
-    changedFiles,
-    renderedConfig: renderDryRunConfig(generated)
-  };
-}
-
-async function readExistingConfig(configPath: string): Promise<Record<string, unknown>> {
-  try {
-    return parseOpenClawConfig(await fs.readFile(configPath, "utf8"));
-  } catch (error) {
-    if (isNotFound(error)) return {};
-    throw error;
-  }
-}
-
-async function exists(filePath: string): Promise<boolean> {
-  try {
-    await fs.access(filePath);
-    return true;
-  } catch (error) {
-    if (isNotFound(error)) return false;
-    throw error;
-  }
-}
-
-function isNotFound(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
+    return {
+      profileName,
+      openclawHome,
+      configPath,
+      dryRun: false,
+      changedFiles,
+      renderedConfig: renderDryRunConfig(generated)
+    };
+  });
 }

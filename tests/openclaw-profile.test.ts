@@ -569,3 +569,39 @@ test("explicit preview never writes and missing profile values fail closed", () 
   assert.equal(resolveSetupDryRun(parseArgs(["setup", "--no-write", "--dry-run=false"]).options), true);
   assert.throws(() => parseArgs(["setup", "--profile", "--write"]), /non-empty/);
 });
+
+test("switching a named profile to lite preserves local fields and protects existing health data", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "wellness-legacy-"));
+  const folder = path.join(dir, ".openclaw-delx-wellness");
+  await fs.mkdir(folder, {mode: 0o755});
+  const options = { openclawHome: folder, packageRoot, write: true };
+  const {configPath} = await installDelxWellnessOpenClawProfile(options);
+  const config = parseOpenClawConfig(await fs.readFile(configPath, "utf8"));
+  const servers = (config.mcp as { servers: unknown }).servers as Record<string, Record<string, unknown>>;
+  assert.ok(servers.garmin);
+  assert.ok(Object.keys(servers).length > 2);
+  servers.garmin.env = { MY_SETTING: "custom" };
+  servers.personal = { command: "personal-tool" };
+  await fs.writeFile(configPath, JSON.stringify(config));
+  const data = path.join(folder, "workspace", "wellness-profile.json");
+  await fs.writeFile(data, "private fixture");
+  await fs.chmod(data, 0o644);
+  await fs.chmod(folder, 0o755);
+  await installDelxWellnessOpenClawProfile({ ...options, connectorMode: "lite" });
+  const updated = parseOpenClawConfig(await fs.readFile(configPath, "utf8"));
+  const active = (updated.mcp as { servers: unknown }).servers as Record<string, Record<string, unknown>>;
+  assert.deepEqual(Object.keys(active).sort(), ["garmin", "nourish", "personal"]);
+  assert.deepEqual(active.garmin?.env, { MY_SETTING: "custom" });
+  assert.equal(await fs.readFile(data, "utf8"), "private fixture");
+  if (process.platform !== "win32") {
+    assert.equal((await fs.stat(folder)).mode & 0o777, 0o700);
+    assert.equal((await fs.stat(data)).mode & 0o777, 0o600);
+  }
+});
+
+test("confirmation commands preserve multi-word profiles and selections", async () => {
+  const result = await setupDelxWellnessOpenClaw({ profileName: "Meu perfil", connectorMode: "lite", dryRun: true });
+  assert.match(result.nextSteps.join(" "), /--profile 'Meu perfil' --connector-mode lite/);
+  const custom = await setupDelxWellnessOpenClaw({ profileName: "Meu perfil", connectorIds: ["whoop"], dryRun: true });
+  assert.match(custom.nextSteps.join(" "), /--connectors whoop/);
+});

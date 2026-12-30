@@ -1,3 +1,4 @@
+import { shellWord } from "./paths.js";
 import { saveProfileFile } from "./profile-path-safety.js";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -85,9 +86,4 @@ export function formatDailyOperatorPrompt(): string {
 
 export function formatDailyOperatorOpenClawCommand(profileName = DEFAULT_PROFILE_NAME): string {
   return `openclaw --profile ${shellWord(profileName)} agent --local --message "$(npx -y delx-wellness-openclaw operator --prompt-only)"`;
-}
-
-function shellWord(value: string): string {
-  if (/^[A-Za-z0-9._-]+$/.test(value)) return value;
-  return `'${value.replace(/'/g, "'\\''")}'`;
 }
