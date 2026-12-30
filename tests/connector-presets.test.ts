@@ -14,8 +14,6 @@ const EXPECTED_CONNECTOR_IDS: ConnectorId[] = [
   "whoop",
   "garmin",
   "oura",
-  "strava",
-  "fitbit",
   "google_health",
   "withings",
   "apple_health",
@@ -29,12 +27,12 @@ const EXPECTED_CONNECTOR_IDS: ConnectorId[] = [
   "exercise_catalog"
 ];
 
-test("CONNECTOR_PRESETS contains all 16 expected connector IDs", () => {
+test("CONNECTOR_PRESETS contains all 14 expected connector IDs", () => {
   const actualIds = CONNECTOR_PRESETS.map((p) => p.id);
   for (const expected of EXPECTED_CONNECTOR_IDS) {
     assert.ok(
       actualIds.includes(expected),
-      `Missing connector preset: ${expected}. The full Delx Wellness ecosystem expects all 15 npm-published connectors + exercise-catalog (private) wired into OpenClaw.`
+      `Missing connector preset: ${expected}. The full Delx Wellness ecosystem expects all 13 npm-published connectors + exercise-catalog (private) wired into OpenClaw.`
     );
   }
   assert.equal(
@@ -158,13 +156,11 @@ test("Sensitive connectors (cycle, cgm, eight-sleep, air) are NOT enabled by def
   }
 });
 
-test("All 15 public connectors are pinned to hardened npm releases", () => {
+test("All 13 public connectors are pinned to hardened npm releases", () => {
   const expectedPins: Record<Exclude<ConnectorId, "exercise_catalog">, string> = {
     whoop: "0.7.0",
     garmin: "0.8.0",
     oura: "0.8.0",
-    strava: "0.7.0",
-    fitbit: "0.7.0",
     google_health: "0.8.0",
     withings: "0.6.0",
     apple_health: "0.8.1",
