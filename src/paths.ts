@@ -1,12 +1,19 @@
+import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { assertProfileName, isDefaultProfileName } from "./profile-path-safety.js";
 
 export const DEFAULT_PROFILE_NAME = "delx-wellness";
 
-export function resolveOpenClawHome(profileName = DEFAULT_PROFILE_NAME, homeDir = process.env.HOME): string {
-  if (!homeDir) throw new Error("HOME is required to resolve OpenClaw profile paths");
-  if (profileName === "default") return path.join(homeDir, ".openclaw");
-  return path.join(homeDir, `.openclaw-${profileName}`);
+export function resolveOpenClawHome(
+  profileName = DEFAULT_PROFILE_NAME,
+  homeDir: string | undefined = undefined
+): string {
+  assertProfileName(profileName);
+  const resolvedHomeDir = homeDir !== undefined ? homeDir : (process.env.HOME || homedir());
+  if (!resolvedHomeDir) throw new Error("HOME is required to resolve OpenClaw profile paths");
+  if (isDefaultProfileName(profileName)) return path.join(resolvedHomeDir, ".openclaw");
+  return path.join(resolvedHomeDir, `.openclaw-${profileName}`);
 }
 
 export function resolveOpenClawWorkspace(openclawHome: string): string {

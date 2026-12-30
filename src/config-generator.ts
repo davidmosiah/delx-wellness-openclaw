@@ -31,11 +31,12 @@ export function buildOpenClawProfileConfig(options: BuildOpenClawProfileConfigOp
   const mcpServers: Record<string, OpenClawMcpServerConfig> = {};
 
   if (mode === "hosted") {
-    if (!options.hubUrl) {
+    if (!options.hubUrl || !options.hubUrl.trim()) {
       throw new Error("Hosted mode requires --hub-url. Do not point hosted mode at the public marketing site by default.");
     }
+    const validatedHubUrl = validateHubUrl(options.hubUrl);
     mcpServers.delx_wellness_hub = {
-      url: options.hubUrl,
+      url: validatedHubUrl,
       headers: {
         Authorization: "Bearer ${WELLNESS_MCP_API_KEY}"
       }
@@ -54,9 +55,6 @@ export function buildOpenClawProfileConfig(options: BuildOpenClawProfileConfigOp
       defaults: {
         workspace: options.workspaceDir
       }
-    },
-    commands: {
-      mcp: true
     },
     skills: {
       load: {
@@ -87,7 +85,7 @@ export function buildDelxWellnessMetadata(options: BuildOpenClawProfileConfigOpt
         required: true,
         template: "ONBOARDING.md",
         profile_path: "wellness-profile.json",
-        next_step: "Run `delx-wellness-openclaw onboarding --profile delx-wellness` or ask OpenClaw to use the delx-wellness-onboarding skill."
+        next_step: `Run \`delx-wellness-openclaw onboarding --profile ${profileName}\` or ask OpenClaw to use the delx-wellness-onboarding skill.`
       },
       connectors: CONNECTOR_PRESETS.map((preset) => ({
         id: preset.id,
@@ -103,7 +101,12 @@ export function buildDelxWellnessMetadata(options: BuildOpenClawProfileConfigOpt
 
 export function parseOpenClawConfig(source: string): PlainConfig {
   if (!source.trim()) return {};
-  const parsed = JSON.parse(source);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(source);
+  } catch {
+    throw new Error("Invalid OpenClaw configuration. Check your local openclaw.json syntax.");
+  }
   if (!isPlainObject(parsed)) throw new Error("OpenClaw config must be a JSON object");
   return parsed as PlainConfig;
 }
@@ -112,17 +115,41 @@ export function stringifyOpenClawConfig(config: PlainConfig): string {
   return `${JSON.stringify(config, null, 2)}\n`;
 }
 
+export function validateHubUrl(hubUrl: string): string {
+  const trimmed = hubUrl.trim();
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error("Hosted mode --hub-url must be a valid https:// URL.");
+  }
+  if (parsed.protocol !== "https:") {
+    throw new Error("Hosted mode --hub-url must use https://.");
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error("Hosted mode --hub-url must not embed credentials.");
+  }
+  if (parsed.hostname.toLowerCase().replace(/\.+$/, "") === "wellness.delx.ai") {
+    throw new Error("Do not point hosted mode at the public marketing site (wellness.delx.ai).");
+  }
+  if (parsed.search || parsed.hash) throw new Error("Use a hub endpoint without query parameters or fragments.");
+  return trimmed;
+}
+
 export function mergeOpenClawConfig(existing: PlainConfig, generated: PlainConfig): PlainConfig {
-  return {
+  const merged: PlainConfig = {
     ...existing,
     agents: mergeAgentsConfig(asPlainObject(existing.agents), asPlainObject(generated.agents)),
-    commands: {
-      ...asPlainObject(existing.commands),
-      ...asPlainObject(generated.commands)
-    },
     skills: mergeSkillsConfig(asPlainObject(existing.skills), asPlainObject(generated.skills)),
     mcp: mergeMcpConfig(asPlainObject(existing.mcp), asPlainObject(generated.mcp))
   };
+  if (generated.commands !== undefined) {
+    merged.commands = {
+      ...asPlainObject(existing.commands),
+      ...asPlainObject(generated.commands)
+    };
+  }
+  return merged;
 }
 
 export function renderDryRunConfig(config: PlainConfig): string {
@@ -130,6 +157,11 @@ export function renderDryRunConfig(config: PlainConfig): string {
 }
 
 export function redactSecrets<T>(value: T): T {
+  if (typeof value === "string") {
+    return value.replace(/((?:Bearer|Basic)\s+)\S+/gi, "$1[redacted]")
+      .replace(/(https?:\/\/)[^\s/?#@]+@/gi, "$1[redacted]@")
+      .replace(/([?&](?:key|api[_-]?key|access[_-]?token|token|password|signature)=)[^&#\s]*/gi, "$1[redacted]") as T;
+  }
   if (Array.isArray(value)) return value.map((item) => redactSecrets(item)) as T;
   if (!isPlainObject(value)) return value;
 
@@ -193,7 +225,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 function isSecretLikeKey(key: string): boolean {
-  return /authorization|token|secret|password|api[_-]?key|bearer/i.test(key);
+  return /authorization|token|secret|password|passphrase|api[_-]?key|private[_-]?key|cookie|bearer|credential/i.test(key);
 }
 
 function unique(values: string[]): string[] {

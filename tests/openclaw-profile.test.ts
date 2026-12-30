@@ -15,10 +15,14 @@ import {
   installDelxWellnessOpenClawProfile,
   liteConnectorIds,
   mergeOpenClawConfig,
+  parseArgs,
   parseOpenClawConfig,
   renderDryRunConfig,
+  resolveSetupDryRun,
+  resolveWriteFlag,
   runDelxWellnessE2E,
-  setupDelxWellnessOpenClaw
+  setupDelxWellnessOpenClaw,
+  validateHubUrl
 } from "../src/index.ts";
 
 const packageRoot = process.cwd();
@@ -43,7 +47,7 @@ test("OpenClaw profile config includes Delx Wellness skills, onboarding, and def
 
   assert.deepEqual(skills.load?.extraDirs, [skillsDir]);
   assert.deepEqual((config.agents as { defaults?: { workspace?: string } }).defaults?.workspace, workspaceDir);
-  assert.deepEqual((config.commands as { mcp?: boolean }).mcp, true);
+  assert.equal((config.commands as { mcp?: boolean } | undefined)?.mcp, undefined);
   assert.ok(servers.whoop);
   assert.ok(servers.garmin);
   assert.ok(servers.oura);
@@ -445,6 +449,91 @@ exit 2
   assert.match(report.error ?? "", /Next safest setup step/i);
 });
 
+test("profile config never enables commands.mcp and merge preserves existing user commands", () => {
+  const generated = buildOpenClawProfileConfig({ skillsDir, workspaceDir });
+  assert.equal(generated.commands, undefined);
+
+  const mergedEmpty = mergeOpenClawConfig({}, generated);
+  assert.equal(mergedEmpty.commands, undefined);
+
+  const mergedWithExisting = mergeOpenClawConfig({ commands: { text: true } }, generated);
+  assert.deepEqual(mergedWithExisting.commands, { text: true });
+});
+
+test("hosted mode enforces https:// --hub-url and rejects credentials or marketing site", () => {
+  assert.throws(
+    () => buildOpenClawProfileConfig({ skillsDir, workspaceDir, mode: "hosted", hubUrl: "http://insecure.example/mcp" }),
+    /https:\/\//i
+  );
+  assert.throws(
+    () => buildOpenClawProfileConfig({ skillsDir, workspaceDir, mode: "hosted", hubUrl: "not-a-url" }),
+    /valid https:\/\//i
+  );
+  assert.throws(
+    () => buildOpenClawProfileConfig({ skillsDir, workspaceDir, mode: "hosted", hubUrl: "https://user:pass@private.example/mcp" }),
+    /credentials/i
+  );
+  assert.throws(
+    () => buildOpenClawProfileConfig({ skillsDir, workspaceDir, mode: "hosted", hubUrl: "https://wellness.delx.ai/mcp" }),
+    /wellness\.delx\.ai/i
+  );
+  assert.equal(validateHubUrl("https://private.example.test/mcp"), "https://private.example.test/mcp");
+});
+
+test("installer dry-run includes DAILY_OPERATOR.md and write secures openclaw.json and backups with 0600", async () => {
+  const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "delx-wellness-openclaw-perms-"));
+  const openclawHome = path.join(tempDir, ".openclaw-delx-wellness");
+
+  const dryRun = await installDelxWellnessOpenClawProfile({ openclawHome, packageRoot, write: false });
+  assert.equal(
+    dryRun.changedFiles.includes(path.join(openclawHome, "workspace", "DAILY_OPERATOR.md")),
+    true
+  );
+
+  await installDelxWellnessOpenClawProfile({ openclawHome, packageRoot, write: true });
+  await installDelxWellnessOpenClawProfile({ openclawHome, packageRoot, write: true });
+
+  if (process.platform !== "win32") {
+    const configStat = await fs.stat(path.join(openclawHome, "openclaw.json"));
+    assert.equal(configStat.mode & 0o777, 0o600);
+
+    const entries = await fs.readdir(openclawHome);
+    const backups = entries.filter((name) => name.startsWith("openclaw.json.bak."));
+    assert.ok(backups.length >= 1, "Expected backup of existing openclaw.json");
+    for (const backup of backups) {
+      const backupStat = await fs.stat(path.join(openclawHome, backup));
+      assert.equal(backupStat.mode & 0o777, 0o600);
+    }
+  }
+});
+
+test("metadata onboarding.next_step interpolates custom profileName", () => {
+  const metadata = buildDelxWellnessMetadata({
+    profileName: "athlete",
+    skillsDir,
+    workspaceDir
+  });
+  const delx = metadata.delx_wellness as { onboarding?: { next_step?: string } };
+  assert.match(delx.onboarding?.next_step ?? "", /--profile athlete/);
+});
+
+test("CLI arg parsing enforces --dry-run precedence over --write and handles explicit booleans", () => {
+  assert.equal(resolveWriteFlag(parseArgs(["install"]).options), false);
+  assert.equal(resolveWriteFlag(parseArgs(["install", "--write"]).options), true);
+  assert.equal(resolveWriteFlag(parseArgs(["install", "--write", "--dry-run"]).options), false);
+  assert.equal(resolveWriteFlag(parseArgs(["install", "--dry-run", "--write"]).options), false);
+  assert.equal(resolveWriteFlag(parseArgs(["install", "--write", "--dry-run=false"]).options), true);
+  assert.equal(resolveWriteFlag(parseArgs(["install", "--write=false"]).options), false);
+
+  assert.equal(resolveSetupDryRun(parseArgs(["setup"]).options), false);
+  assert.equal(resolveSetupDryRun(parseArgs(["setup", "--dry-run"]).options), true);
+  assert.equal(resolveSetupDryRun(parseArgs(["setup", "--dry-run", "true"]).options), true);
+  assert.equal(resolveSetupDryRun(parseArgs(["setup", "--dry-run", "false"]).options), false);
+  assert.equal(resolveSetupDryRun(parseArgs(["setup", "--dry-run=false"]).options), false);
+  assert.equal(resolveSetupDryRun(parseArgs(["setup", "--write", "--dry-run"]).options), true);
+  assert.equal(resolveSetupDryRun(parseArgs(["setup", "--no-write"]).options), true);
+});
+
 async function exists(filePath: string): Promise<boolean> {
   try {
     await fs.access(filePath);
@@ -453,3 +542,30 @@ async function exists(filePath: string): Promise<boolean> {
     return false;
   }
 }
+
+test("a preview never includes unrelated user data or a local parser excerpt", async () => {
+  const folder = await fs.mkdtemp(path.join(os.tmpdir(), "wellness-preview-"));
+  const config = path.join(folder, "openclaw.json");
+  const local = JSON.stringify({ note: "private-fixture-text" });
+  await fs.writeFile(config, local);
+  const options = { openclawHome: folder, packageRoot };
+  const preview = await installDelxWellnessOpenClawProfile(options);
+  assert.doesNotMatch(preview.renderedConfig, /private-fixture-text/);
+  assert.equal(await fs.readFile(config, "utf8"), local);
+  const result = await installDelxWellnessOpenClawProfile({ ...options, write: true });
+  assert.doesNotMatch(result.renderedConfig, /private-fixture-text/);
+  assert.equal(parseOpenClawConfig(await fs.readFile(config, "utf8")).note, "private-fixture-text");
+  await fs.writeFile(config, '{ "private-fixture-text": [');
+  await assert.rejects(installDelxWellnessOpenClawProfile({ ...options, write: true }), (error: Error) => {
+    assert.match(error.message, /Invalid OpenClaw configuration/);
+    assert.doesNotMatch(error.message, /private-fixture-text/);
+    return true;
+  });
+});
+
+test("explicit preview never writes and missing profile values fail closed", () => {
+  assert.equal(resolveWriteFlag(parseArgs(["install", "--write", "--dry-run"]).options), false);
+  assert.equal(resolveWriteFlag(parseArgs(["install", "--write", "false"]).options), false);
+  assert.equal(resolveSetupDryRun(parseArgs(["setup", "--no-write", "--dry-run=false"]).options), true);
+  assert.throws(() => parseArgs(["setup", "--profile", "--write"]), /non-empty/);
+});

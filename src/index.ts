@@ -1,3 +1,4 @@
+export * from "./cli-args.js";
 export * from "./config-generator.js";
 export * from "./connector-presets.js";
 export * from "./doctor.js";
@@ -6,5 +7,6 @@ export * from "./install.js";
 export * from "./onboarding.js";
 export * from "./operator.js";
 export * from "./paths.js";
+export * from "./profile-path-safety.js";
 export * from "./setup.js";
 export * from "./wellness-profile.js";

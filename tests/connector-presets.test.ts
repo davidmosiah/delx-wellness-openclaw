@@ -157,3 +157,28 @@ test("Sensitive connectors (cycle, cgm, eight-sleep, air) are NOT enabled by def
     );
   }
 });
+
+test("All 15 public connectors are pinned to hardened npm releases", () => {
+  const expectedPins: Record<Exclude<ConnectorId, "exercise_catalog">, string> = {
+    whoop: "0.7.0",
+    garmin: "0.8.0",
+    oura: "0.8.0",
+    strava: "0.7.0",
+    fitbit: "0.7.0",
+    google_health: "0.8.0",
+    withings: "0.6.0",
+    apple_health: "0.8.1",
+    samsung_health: "0.8.1",
+    polar: "0.6.0",
+    eight_sleep: "0.2.13",
+    nourish: "0.9.0",
+    wellness_air: "0.8.0",
+    wellness_cycle_coach: "0.5.0",
+    wellness_cgm: "0.6.4"
+  };
+
+  for (const [id, expectedVersion] of Object.entries(expectedPins) as Array<[Exclude<ConnectorId, "exercise_catalog">, string]>) {
+    const preset = getConnectorPreset(id);
+    assert.equal(preset.packageVersion, expectedVersion, `Connector ${id} pin drift`);
+  }
+});

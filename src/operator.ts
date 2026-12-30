@@ -1,3 +1,4 @@
+import { saveProfileFile } from "./profile-path-safety.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import {
@@ -6,6 +7,12 @@ import {
   resolveOpenClawWorkspace,
   resolvePackageTemplatePath
 } from "./paths.js";
+import {
+  assertNotSymlink,
+  assertProfileName,
+  assertSafeProfileMutation,
+  isDefaultProfileName
+} from "./profile-path-safety.js";
 
 export const DAILY_OPERATOR_PROMPT = `Run the Delx Wellness Daily Operator loop.
 
@@ -44,14 +51,22 @@ export type DailyOperatorResult = {
 
 export async function createDailyOperatorFile(options: DailyOperatorOptions = {}): Promise<DailyOperatorResult> {
   const profileName = options.profileName ?? DEFAULT_PROFILE_NAME;
+  assertProfileName(profileName);
+  if (isDefaultProfileName(profileName) && options.write) {
+    throw new Error("Refusing to write into the default OpenClaw profile. Use --profile delx-wellness.");
+  }
   const openclawHome = options.openclawHome ?? resolveOpenClawHome(profileName);
   const workspaceDir = resolveOpenClawWorkspace(openclawHome);
   const operatorPath = path.join(workspaceDir, "DAILY_OPERATOR.md");
   const prompt = formatDailyOperatorPrompt();
 
   if (options.write) {
-    await fs.mkdir(path.dirname(operatorPath), { recursive: true });
-    await fs.copyFile(resolvePackageTemplatePath("DAILY_OPERATOR.md", options.packageRoot), operatorPath);
+    await assertSafeProfileMutation(profileName, openclawHome, options.openclawHome !== undefined);
+    for (const candidate of [workspaceDir, operatorPath]) {
+      await assertNotSymlink(candidate);
+    }
+    await fs.mkdir(path.dirname(operatorPath), { recursive: true, mode: 0o700 });
+    await saveProfileFile(operatorPath, await fs.readFile(resolvePackageTemplatePath("DAILY_OPERATOR.md", options.packageRoot)));
   }
 
   return {

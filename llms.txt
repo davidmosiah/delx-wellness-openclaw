@@ -4,7 +4,7 @@ Repository: https://github.com/davidmosiah/delx-wellness-openclaw
 Homepage: https://wellness.delx.ai/openclaw
 NPM: https://www.npmjs.com/package/delx-wellness-openclaw
 Primary command: npm exec --yes --package=delx-wellness-openclaw -- delx-wellness-openclaw doctor
-MCP command: delx-wellness-openclaw
+CLI command: delx-wellness-openclaw (profile pack installer CLI, not a standalone MCP server)
 Agent surfaces:
 - OpenClaw profile home: ~/.openclaw-delx-wellness
 - OpenClaw workspace: ~/.openclaw-delx-wellness/workspace

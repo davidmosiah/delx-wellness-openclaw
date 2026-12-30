@@ -1,7 +1,14 @@
+import { saveProfileFile } from "./profile-path-safety.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { DEFAULT_PROFILE_NAME, resolveOpenClawHome, resolveOpenClawWorkspace, resolvePackageTemplatePath } from "./paths.js";
 import { stringifyWellnessProfile, type WellnessLanguage } from "./wellness-profile.js";
+import {
+  assertNotSymlink,
+  assertProfileName,
+  assertSafeProfileMutation,
+  isDefaultProfileName
+} from "./profile-path-safety.js";
 
 export type OnboardingQuestion = {
   id: string;
@@ -55,16 +62,24 @@ export async function createOnboardingFile(options: {
   language?: WellnessLanguage;
 } = {}): Promise<OnboardingResult> {
   const profileName = options.profileName ?? DEFAULT_PROFILE_NAME;
+  assertProfileName(profileName);
+  if (isDefaultProfileName(profileName) && options.write) {
+    throw new Error("Refusing to write into the default OpenClaw profile. Use --profile delx-wellness.");
+  }
   const openclawHome = options.openclawHome ?? resolveOpenClawHome(profileName);
   const workspaceDir = resolveOpenClawWorkspace(openclawHome);
   const onboardingPath = path.join(workspaceDir, "ONBOARDING.md");
   const wellnessProfilePath = path.join(workspaceDir, "wellness-profile.json");
 
   if (options.write) {
-    await fs.mkdir(workspaceDir, { recursive: true });
-    await fs.copyFile(resolvePackageTemplatePath("ONBOARDING.md", options.packageRoot), onboardingPath);
+    await assertSafeProfileMutation(profileName, openclawHome, options.openclawHome !== undefined);
+    for (const candidate of [workspaceDir, onboardingPath, wellnessProfilePath]) {
+      await assertNotSymlink(candidate);
+    }
+    await fs.mkdir(workspaceDir, { recursive: true, mode: 0o700 });
+    await saveProfileFile(onboardingPath, await fs.readFile(resolvePackageTemplatePath("ONBOARDING.md", options.packageRoot)));
     if (!(await exists(wellnessProfilePath))) {
-      await fs.writeFile(wellnessProfilePath, stringifyWellnessProfile(), "utf8");
+      await saveProfileFile(wellnessProfilePath, stringifyWellnessProfile(), 0o600, true);
     }
   }
 

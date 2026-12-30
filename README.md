@@ -27,6 +27,8 @@
   <strong>What is this?</strong> A one-command installer and daily wellness operator that wires <strong>11 wellness MCP connectors</strong> + a recovery-aware <code>SOUL.md</code> + onboarding + skills into a dedicated OpenClaw profile. No fork, no hosted vault, no token leaves your machine.
 </p>
 
+> **Status & runtime choice:** This package is a **local-first OpenClaw CLI profile pack** (not a standalone MCP server) maintained for local `openclaw --profile delx-wellness agent --local` workflows. The hosted/always-on OpenClaw gateway path is **dormant** — for primary wellness automation, prefer [`delx-wellness-hermes`](https://github.com/davidmosiah/delx-wellness-hermes) (see [`docs/use-hermes-instead.md`](docs/use-hermes-instead.md)).
+
 ---
 
 ## ⚡ Quick Start
@@ -284,6 +286,7 @@ npm pack --dry-run
 ## 🔗 See also
 
 - 🏠 **Connector registry** &mdash; [`delx-wellness`](https://github.com/davidmosiah/delx-wellness): the public map of all 11 wellness MCP connectors.
+- 🪽 **Recommended primary profile pack** &mdash; [`delx-wellness-hermes`](https://github.com/davidmosiah/delx-wellness-hermes): recommended for primary wellness automation (OpenClaw gateway path is dormant).
 - 🌐 **Site** &mdash; [wellness.delx.ai/openclaw](https://wellness.delx.ai/openclaw): live demo, FAQ, and copy-paste configs.
 - 🤖 **OpenClaw** &mdash; [`openclaw/openclaw`](https://github.com/openclaw/openclaw): the agent runtime this profile pack targets.
 
@@ -302,3 +305,10 @@ Follow on X: [@delx369](https://x.com/delx369)
 MIT &mdash; see [LICENSE](LICENSE).
 
 <sub>OpenClaw, WHOOP, Oura, Garmin, Strava, Fitbit, Google Health, Withings, Apple Health, Samsung Health and Polar are trademarks of their respective owners. This profile pack is not affiliated with, endorsed by, or supported by any of them.</sub>
+
+
+### Local file safety on the development branch
+
+The installer updates the bundled skill files individually and leaves unrelated skills in place. It saves a private backup of changed files and rejects linked targets. The Apple Health and Samsung Health presets use the published 0.8.1 packages.
+
+The preview shows the generated settings only. Personal fields in an existing configuration stay local. Use `--dry-run` to preview a change without writing files.
