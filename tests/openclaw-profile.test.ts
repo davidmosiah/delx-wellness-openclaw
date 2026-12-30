@@ -637,3 +637,24 @@ test("a custom server with a historical name remains user-managed", () => {
   assert.deepEqual((merged.mcp as { servers: Record<string, unknown> }).servers.fitbit, servers.fitbit);
   assert.deepEqual((merged.mcp as { servers: Record<string, unknown> }).servers.strava, servers.strava);
 });
+
+test("an empty API selection cannot remove a saved server or its settings", async (t) => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), "selection-empty-"));
+  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  const configPath = path.join(home, "openclaw.json");
+  const servers = {
+    nourish: { command: "npx", args: ["-y", "wellness-nourish@0.9.0"], env: { PREF: "keep" } }
+  };
+  const current = { mcp: { servers } };
+  const original = JSON.stringify(current);
+  await fs.writeFile(configPath, original, { mode: 0o600 });
+
+  for (const connectorIds of [[], ["exercise_catalog"]] as Array<[] | ["exercise_catalog"]>) {
+    const request = { openclawHome: home, packageRoot, connectorIds, write: true };
+    await assert.rejects(installDelxWellnessOpenClawProfile(request), /at least one active connector/);
+    assert.equal(await fs.readFile(configPath, "utf8"), original);
+    assert.deepEqual(await fs.readdir(home), [path.basename(configPath)]);
+  }
+  assert.throws(() => mergeOpenClawConfig(current, { mcp: { servers: {} } }), /at least one active connector/);
+  assert.equal(JSON.stringify(current), original);
+});
